@@ -1,5 +1,5 @@
 //! Descriptor-driven typed register access: the operator names
-//! `goal_position` instead of `0x0184`. Types, selection and the value codec
+//! `goal_position` instead of its address. Types, selection and the value codec
 //! live in `osc_client::descriptor`; this layer supplies the JSON (built-ins
 //! compiled in, operator overrides from the config dir) and the string
 //! formatting. Operators drop model-matching JSON in their config dir to
@@ -11,13 +11,15 @@ use anyhow::{Context, Result, bail};
 
 pub use osc_client::descriptor::{Descriptor, Field, Registry};
 use osc_client::descriptor::{Kind, Selection, Value};
-use osc_protocol::version::unpack_version;
+use osc_servo_abi::models::MODEL_UNASSIGNED;
+use osc_servo_abi::version::unpack_version;
 
 use crate::{hex, parse_hex};
 
-/// One built-in descriptor, compiled from the checked-in export. A second
+/// One built-in descriptor, the newest layout osc-servo-abi ships. A second
 /// built-in is one more entry.
-const BUILTINS: &[&str] = &[include_str!("../../../descriptors/osc-servo/0.1.json")];
+const BUILTINS: &[&str] =
+    &[osc_servo_abi::descriptors::ALL[osc_servo_abi::descriptors::ALL.len() - 1]];
 
 /// The compiled built-ins alone.
 pub fn load_builtins() -> Result<Registry> {
@@ -56,6 +58,10 @@ pub fn select(reg: &Registry, model: u16, fw: u16) -> Result<(&Descriptor, Optio
             );
             return Ok((d, Some(note)));
         }
+        // a 0.x table promises no compatibility: the update is the way on
+        Selection::Incompatible { .. } if major == 0 => {
+            bail!("{}", osc_client::Error::Layout { fw })
+        }
         Selection::Incompatible { newest: (a, b) } => bail!(
             "no descriptor for model {model:#06x} fw {major}.{minor}; newest known {a}.{b}\ndrop a matching *.json in {}",
             external_dir().display(),
@@ -65,7 +71,7 @@ pub fn select(reg: &Registry, model: u16, fw: u16) -> Result<(&Descriptor, Optio
     let known: Vec<&Descriptor> = reg.iter().collect();
     // model 0 is unassigned (unprovisioned or dev firmware). With exactly
     // one descriptor known there is no ambiguity to resolve.
-    if model == 0
+    if model == MODEL_UNASSIGNED
         && let [only] = known.as_slice()
     {
         let note = format!(
@@ -218,6 +224,7 @@ fn parse_i64(s: &str) -> Result<i64> {
 mod tests {
     use super::*;
     use osc_client::descriptor::Access;
+    use osc_servo_abi::models::MODEL_OSC_SERVO;
 
     fn builtin() -> Descriptor {
         Descriptor::parse(BUILTINS[0]).unwrap()
@@ -234,11 +241,11 @@ mod tests {
     #[test]
     fn builtin_parses() {
         let d = builtin();
-        assert_eq!(d.model_number, 257);
+        assert_eq!(d.model_number, MODEL_OSC_SERVO);
         assert_eq!(d.model, "osc-servo");
         assert!(d.fields.len() > 50);
         let id = field(&d, "id").unwrap();
-        assert_eq!(id.addr, 16);
+        assert_eq!(id.addr, osc_servo_abi::table::addr::config::common::ID);
         assert_eq!(id.access, Access::Rw);
     }
 
@@ -289,7 +296,7 @@ mod tests {
     #[test]
     fn bytes_round_trips() {
         let d = builtin();
-        let f = field(&d, "words").unwrap(); // 64 B
+        let f = field(&d, "profile_words").unwrap(); // 64 B
         let hexstr = "aa bb ".to_string() + &"00 ".repeat(62);
         let bytes = encode(f, &hexstr).unwrap();
         assert_eq!(bytes.len(), 64);
@@ -326,27 +333,40 @@ mod tests {
     fn select_exact_match() {
         let reg = registry();
         let b = builtin();
-        let fw = osc_protocol::version::pack_version(b.firmware_major, b.firmware_minor, 7);
-        let (d, note) = select(&reg, 257, fw).unwrap();
-        assert_eq!(d.model_number, 257);
+        let fw = osc_servo_abi::version::pack_version(b.firmware_major, b.firmware_minor, 7);
+        let (d, note) = select(&reg, MODEL_OSC_SERVO, fw).unwrap();
+        assert_eq!(d.model_number, MODEL_OSC_SERVO);
         assert!(note.is_none());
     }
 
     #[test]
     fn select_older_minor_notes() {
+        let mut b = builtin();
+        b.firmware_major = 1;
+        let mut reg = Registry::new();
+        reg.push(b.clone());
+        let fw = osc_servo_abi::version::pack_version(1, b.firmware_minor + 1, 0);
+        let (_, note) = select(&reg, MODEL_OSC_SERVO, fw).unwrap();
+        assert!(note.unwrap().contains("fw"));
+    }
+
+    /// While the major is 0 a newer minor is another layout: no note, the
+    /// update offer.
+    #[test]
+    fn select_another_0_x_minor_bails() {
         let reg = registry();
         let b = builtin();
-        let fw = osc_protocol::version::pack_version(b.firmware_major, b.firmware_minor + 1, 0);
-        let (_, note) = select(&reg, 257, fw).unwrap();
-        assert!(note.unwrap().contains("fw"));
+        let fw = osc_servo_abi::version::pack_version(0, b.firmware_minor + 1, 0);
+        let err = select(&reg, MODEL_OSC_SERVO, fw).unwrap_err().to_string();
+        assert!(err.contains("update the servo's firmware"), "{err}");
     }
 
     #[test]
     fn select_other_major_bails() {
         let reg = registry();
         let b = builtin();
-        let fw = osc_protocol::version::pack_version(b.firmware_major + 1, 0, 0);
-        let err = select(&reg, 257, fw).unwrap_err().to_string();
+        let fw = osc_servo_abi::version::pack_version(b.firmware_major + 1, 0, 0);
+        let err = select(&reg, MODEL_OSC_SERVO, fw).unwrap_err().to_string();
         assert!(err.contains("newest known"));
     }
 
@@ -355,7 +375,7 @@ mod tests {
         // The built-in set is a single descriptor, so model 0 resolves to it.
         let reg = registry();
         let (d, note) = select(&reg, 0, 1).unwrap();
-        assert_eq!(d.model_number, 257);
+        assert_eq!(d.model_number, MODEL_OSC_SERVO);
         assert!(note.unwrap().contains("unassigned"));
     }
 

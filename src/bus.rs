@@ -4,7 +4,7 @@ use anyhow::{Result, bail};
 use osc_client::Id;
 use osc_client::blocking::Client;
 use osc_client::nusb::NusbPipe;
-use osc_protocol::wire::DEFAULT_RESPONSE_DEADLINE_US;
+use osc_servo_abi::table::config::DEFAULT_RESPONSE_DEADLINE_US;
 
 /// The bus rate and the host's RESPONSE_DEADLINE, which the adapter mirror
 /// and every addressed servo take.
@@ -14,7 +14,7 @@ pub(crate) struct Bus {
     #[arg(short, long, global = true, default_value = "auto")]
     pub(crate) baud: String,
     /// RESPONSE_DEADLINE in us, set on the adapter and on each addressed
-    /// servo that differs (protocol sec 5.4).
+    /// servo that differs.
     #[arg(long, global = true, default_value_t = DEFAULT_RESPONSE_DEADLINE_US)]
     pub(crate) deadline: u16,
 }

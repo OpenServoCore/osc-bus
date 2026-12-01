@@ -26,10 +26,12 @@ use osc_client::record::{self, Diag};
 use osc_client::session::LinkInfo;
 use osc_client::{BaudRate, Id, Inst, Opcode, ResultCode};
 use osc_protocol::build;
-use osc_protocol::table::{
-    PROFILE_SPANS_PER_SLOT, profile_slot_addr, profile_span_split, profile_span_word,
+use osc_protocol::frame::EnumReq;
+use osc_protocol::wire::{MAX_PAYLOAD, UID_LEN};
+use osc_servo_abi::table::{
+    addr::identity::common::MODEL_NUMBER,
+    profile::{SPANS_PER_SLOT, SpanWord, slot_addr},
 };
-use osc_protocol::wire::UID_LEN;
 
 #[derive(Parser, Debug)]
 #[command(
@@ -107,7 +109,7 @@ enum Cmd {
         #[arg(long)]
         save: bool,
     },
-    /// One broadcast ENUM query (LSB-first bit prefix, protocol sec 9.2);
+    /// One broadcast ENUM query (LSB-first bit prefix, protocol sec 8.2);
     /// prints the raw reply evidence.
     Enum {
         /// Prefix length in bits (0..=128).
@@ -132,7 +134,7 @@ enum Cmd {
         #[arg(long, value_delimiter = ',')]
         ids: Vec<u8>,
     },
-    /// Persist the live config + profiles (protocol sec 9.4; torque must be off).
+    /// Persist the live config + profiles (protocol sec 8.4; torque must be off).
     Save,
     /// Wipe both saved slots; the servo reboots itself to board defaults.
     Factory,
@@ -145,15 +147,15 @@ enum Cmd {
     /// Report a servo's stored state and, with --from, restore a saved
     /// table and SAVE; --factory wipes the saved images first.
     Recover(state::RecoverArgs),
-    /// Read or configure a protocol sec 5.2 profile slot.
+    /// Read or configure a protocol sec 4.2 profile slot.
     Profile {
         #[command(subcommand)]
         cmd: ProfileCmd,
     },
-    /// Broadcast CAL break trains (protocol sec 9.3) with per-servo
+    /// Broadcast CAL break trains (protocol sec 8.3) with per-servo
     /// convergence readback.
     Syntonize {
-        /// Trains to send (>= 2 per the sec 9.3 boot guidance).
+        /// Trains to send (>= 2 per the protocol sec 8.3 boot guidance).
         #[arg(long, default_value_t = 3)]
         trains: u8,
         /// Break spacing in us, crystal-paced by the adapter.
@@ -168,9 +170,9 @@ enum Cmd {
     },
     /// One ping: model, firmware, the ALERT bit.
     Ping,
-    /// Identity + health from the common register block (protocol sec 5.4),
+    /// Identity + health from the common register block,
     /// then the stored state, the refused modes, the latched fault and the
-    /// servo's own health (protocol sec 5.9).
+    /// servo's own health (kernel sec 4.6).
     Status,
     /// Zero the telemetry transport counters (rw-clear).
     Clear {
@@ -199,7 +201,7 @@ enum Cmd {
         #[arg(long, conflicts_with = "hold")]
         noreply: bool,
     },
-    /// Uniform group read: one status chain in list order (protocol sec 6).
+    /// Uniform group read: one status chain in list order (protocol sec 5).
     Gread {
         /// Table address (0x-hex or decimal).
         addr: String,
@@ -430,15 +432,8 @@ pub(crate) fn parse_u16(s: &str) -> Result<u16> {
 
 fn parse_rate(s: &str) -> Result<BaudRate> {
     let bps: u32 = s.parse().context("baud is an integer rate or `auto`")?;
-    [
-        BaudRate::B500000,
-        BaudRate::B1000000,
-        BaudRate::B2000000,
-        BaudRate::B3000000,
-    ]
-    .into_iter()
-    .find(|r| r.as_hz() == bps)
-    .ok_or_else(|| anyhow::anyhow!("unsupported baud {bps} (500000/1000000/2000000/3000000)"))
+    BaudRate::from_hz(bps)
+        .ok_or_else(|| anyhow::anyhow!("unsupported baud {bps} (500000/1000000/2000000/3000000)"))
 }
 
 /// Parse a UID in discover's print order (most significant byte first).
@@ -451,14 +446,14 @@ fn parse_uid(s: &str) -> Result<Uid> {
     Ok(Uid(uid))
 }
 
-/// Parse one profile span given as `addr:count` (protocol sec 5.2 bounds).
+/// Parse one profile span given as `addr:count`.
 fn parse_span(s: &str) -> Result<(u16, u8)> {
     let (a, c) = s
         .split_once(':')
         .ok_or_else(|| anyhow::anyhow!("span is `addr:count`"))?;
     let addr = parse_u16(a)?;
     let count: u8 = c.parse()?;
-    if addr > 1023 || count == 0 || count > 63 {
+    if addr > SpanWord::ADDR_MAX || count == 0 || count > SpanWord::COUNT_MAX {
         bail!("span {s}: addr caps at 1023, count at 1..=63");
     }
     Ok((addr, count))
@@ -519,10 +514,12 @@ fn sweep<P: Pipe>(c: &mut Client<P>, rates: &[BaudRate]) -> Result<Vec<(BaudRate
         c.host_baud(rate)?;
         out.push((rate, c.discover()?));
     }
-    // Faster-rate frames a slower servo cannot frame stay queued as junk until
-    // a real frame at its rate, which they then hold past its window. Silence
-    // does not clear them (the protocol sec 3.4 pacing rule's quiet is not
-    // enough); one throwaway frame and a pause do.
+    // Faster-rate frames a slower servo cannot frame ring at it as junk, which
+    // the next real frame's break ends (protocol sec 3.4): the first unicast
+    // after a sweep answers on time. One throwaway frame and a pause per found
+    // rate stay as margin, not correctness: a servo without the break stamp
+    // holds that junk past the first unicast's window, and silence alone does
+    // not clear it.
     if rates.len() > 1 {
         let mut p = [0u8; 2 + UID_LEN];
         let n = build::mgmt_enum(&mut p, 0, &[0u8; UID_LEN]).expect("root enum fits");
@@ -538,9 +535,9 @@ fn sweep<P: Pipe>(c: &mut Client<P>, rates: &[BaudRate]) -> Result<Vec<(BaudRate
     Ok(out)
 }
 
-/// 2.5x the 20 ms bound on that hold (an adapter window that long answered
-/// every first unicast after a sweep), so the throwaway's late reply lands in
-/// the pause.
+/// 2.5x the 20 ms bound on that hold at a servo without the break stamp (an
+/// adapter window that long answered every first unicast after a sweep), so
+/// the throwaway's late reply lands in the pause.
 const SWEEP_FLUSH_PAUSE: std::time::Duration = std::time::Duration::from_millis(50);
 
 fn rescue(set_baud: Option<&str>, do_save: bool) -> Result<()> {
@@ -600,7 +597,7 @@ fn save(c: &mut Client<NusbPipe>, id: Id) -> Result<()> {
         }
         Err(osc_client::Error::Servo(ResultCode::Access)) => {
             bail!(
-                "id {}: SAVE needs torque disabled (protocol sec 9.4)",
+                "id {}: SAVE needs torque disabled (protocol sec 8.4)",
                 id.as_byte()
             )
         }
@@ -610,14 +607,14 @@ fn save(c: &mut Client<NusbPipe>, id: Id) -> Result<()> {
 
 fn enum_probe(c: &mut Client<NusbPipe>, prefix_len: u8, prefix_hex: &str) -> Result<()> {
     let bytes = parse_hex(prefix_hex)?;
-    if prefix_len > 128 || bytes.len() != (prefix_len as usize).div_ceil(8) {
+    if prefix_len > EnumReq::MAX_PREFIX_BITS || bytes.len() != (prefix_len as usize).div_ceil(8) {
         bail!("prefix carries ceil(prefix_len/8) bytes, prefix_len <= 128");
     }
     let mut prefix = [0u8; UID_LEN];
     prefix[..bytes.len()].copy_from_slice(&bytes);
     let mut p = [0u8; 2 + UID_LEN];
-    let n = build::mgmt_enum(&mut p, prefix_len, &prefix)
-        .ok_or_else(|| anyhow::anyhow!("bad prefix"))?;
+    let n =
+        build::mgmt_enum(&mut p, prefix_len, &prefix).map_err(|_| anyhow::anyhow!("bad prefix"))?;
     let reply = c.exchange(Id::BROADCAST, Inst::instruction(Opcode::Mgmt, 0), &p[..n])?;
     for s in &reply.statuses {
         println!(
@@ -668,7 +665,7 @@ fn status(c: &mut Client<NusbPipe>, id: Id) -> Result<()> {
     Ok(())
 }
 
-/// The health block (protocol sec 5.9) in one line. Firmware without it
+/// The health block (kernel sec 4.6) in one line. Firmware without it
 /// reads 0 there: the block sits in bytes that were reserved.
 fn health_line<P: osc_client::pipe::Pipe>(
     c: &mut Client<P>,
@@ -696,15 +693,11 @@ fn health_line<P: osc_client::pipe::Pipe>(
 fn profile(c: &mut Client<NusbPipe>, id: Id, cmd: &ProfileCmd) -> Result<()> {
     match cmd {
         ProfileCmd::Get { slot } => {
-            let words = c.read(
-                id,
-                profile_slot_addr(*slot),
-                PROFILE_SPANS_PER_SLOT as u16 * 2,
-            )?;
+            let words = c.read(id, slot_addr(*slot), SPANS_PER_SLOT as u16 * 2)?;
             let mut total = 0u16;
             for pair in words.as_chunks::<2>().0 {
-                let (addr, count) = profile_span_split(u16::from_le_bytes(*pair));
-                if count != 0 {
+                let w = SpanWord::from_bits(u16::from_le_bytes(*pair));
+                if let Some((addr, count)) = w.span() {
                     println!("slot {slot}: {addr:#06x}:{count}");
                     total += count as u16;
                 }
@@ -720,15 +713,16 @@ fn profile(c: &mut Client<NusbPipe>, id: Id, cmd: &ProfileCmd) -> Result<()> {
         ProfileCmd::Set { slot, spans } => {
             let spans: Vec<(u16, u8)> =
                 spans.iter().map(|s| parse_span(s)).collect::<Result<_>>()?;
-            if spans.len() > PROFILE_SPANS_PER_SLOT {
-                bail!("a slot holds at most {PROFILE_SPANS_PER_SLOT} spans");
+            if spans.len() > SPANS_PER_SLOT {
+                bail!("a slot holds at most {SPANS_PER_SLOT} spans");
             }
-            let mut data = Vec::with_capacity(PROFILE_SPANS_PER_SLOT * 2);
+            let mut data = Vec::with_capacity(SPANS_PER_SLOT * 2);
             for &(addr, count) in &spans {
-                data.extend_from_slice(&profile_span_word(addr, count).to_le_bytes());
+                let word = SpanWord::new(addr, count).expect("parse_span bounds both parts");
+                data.extend_from_slice(&word.to_bits().to_le_bytes());
             }
-            data.resize(PROFILE_SPANS_PER_SLOT * 2, 0);
-            c.write(id, profile_slot_addr(*slot), &data)?;
+            data.resize(SPANS_PER_SLOT * 2, 0);
+            c.write(id, slot_addr(*slot), &data)?;
             if spans.is_empty() {
                 println!("slot {slot}: cleared");
             } else {
@@ -740,14 +734,14 @@ fn profile(c: &mut Client<NusbPipe>, id: Id, cmd: &ProfileCmd) -> Result<()> {
     }
 }
 
-/// Identity read (protocol sec 5.4 front) plus descriptor selection. Prints
+/// Identity read (the table's front) plus descriptor selection. Prints
 /// any advisory note at the call site so the codec stays print-free.
 pub(crate) fn select_descriptor<'a, P: osc_client::pipe::Pipe>(
     c: &mut Client<P>,
     id: Id,
     reg: &'a descriptor::Registry,
 ) -> Result<&'a descriptor::Descriptor> {
-    let b = c.read(id, 0, 4)?;
+    let b = c.read(id, MODEL_NUMBER, 4)?;
     if b.len() < 4 {
         bail!("identity read returned {} B, expected 4", b.len());
     }
@@ -820,7 +814,7 @@ fn clapper(
     flashes: u32,
     ticks: u16,
 ) -> Result<()> {
-    let f = descriptor::field(d, "stat_flash_ticks")?;
+    let f = descriptor::field(d, "bench_lamp_ticks")?;
     let data = ticks.to_le_bytes();
     println!("flash,t_before,t_after");
     for k in 0..flashes {
@@ -838,7 +832,7 @@ fn clapper(
 fn dump(c: &mut Client<NusbPipe>, id: Id, d: &descriptor::Descriptor) -> Result<()> {
     // A status frame carries <= 252 payload bytes; walk the table in chunks
     // and slice each field's bytes out of the flat image.
-    const CHUNK: u16 = 252;
+    const CHUNK: u16 = MAX_PAYLOAD as u16;
     let mut table = vec![0u8; d.table_size as usize];
     let mut addr = 0u16;
     while addr < d.table_size {
@@ -1115,7 +1109,7 @@ mod tests {
     use osc_client::blocking::Client;
     use osc_client::fake::FakePipe;
     use osc_client::{BaudRate, Id, MgmtOp};
-    use osc_protocol::table::BAUD_RATE_IDX;
+    use osc_servo_abi::table::addr::config::common::BAUD_RATE_IDX;
 
     use super::{fmt_uptime, health_line, sweep};
 
@@ -1214,7 +1208,7 @@ mod tests {
             "a fresh table reads zeros"
         );
         c.pipe_mut().sim_mut().servo_table_mut(0, |t| {
-            let h = &mut t.telemetry_ext.health;
+            let h = &mut t.telemetry.health;
             h.tick_load_mean_q15 = 11928;
             h.tick_over_count = 12;
             h.tick_lost_count = 3;
