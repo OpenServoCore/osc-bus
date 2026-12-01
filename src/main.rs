@@ -478,12 +478,7 @@ fn connect_bus(cli: &Cli) -> Result<Client<NusbPipe>> {
 fn discover(cli: &Cli) -> Result<()> {
     let mut c = connect()?;
     let rates: Vec<BaudRate> = match cli.bus.baud.as_str() {
-        "auto" => vec![
-            BaudRate::B500000,
-            BaudRate::B1000000,
-            BaudRate::B2000000,
-            BaudRate::B3000000,
-        ],
+        "auto" => BaudRate::ALL.to_vec(),
         s => vec![parse_rate(s)?],
     };
     let mut total = 0;
@@ -846,7 +841,7 @@ fn dump(c: &mut Client<NusbPipe>, id: Id, d: &descriptor::Descriptor) -> Result<
         let bytes = &table[f.addr as usize..f.end() as usize];
         let mut value = descriptor::decode(f, bytes)?;
         if let ("gear_class", [b]) = (f.name.as_str(), bytes) {
-            value = format!("{value} ({})", GearClass::from_byte(*b).name());
+            value = format!("{value} ({})", GearClass::from_u8(*b).name());
         }
         println!(
             "{:#06x}  {:<28} {:<2}  {value}",
@@ -1118,18 +1113,12 @@ mod tests {
     /// the next frame; a single-rate discover sends no flush.
     #[test]
     fn a_sweep_flushes_each_found_rate_with_an_enum_then_a_pause() {
-        const ALL: [BaudRate; 4] = [
-            BaudRate::B500000,
-            BaudRate::B1000000,
-            BaudRate::B2000000,
-            BaudRate::B3000000,
-        ];
         let mut c = Client::connect(FakePipe::new(BaudRate::B1000000, &[1, 2])).unwrap();
         c.write(Id::new(2), BAUD_RATE_IDX, &[BaudRate::B3000000.as_idx()])
             .unwrap();
         c.pipe_mut().take_frames();
 
-        let found: Vec<(u32, Vec<u8>)> = sweep(&mut c, &ALL)
+        let found: Vec<(u32, Vec<u8>)> = sweep(&mut c, &BaudRate::ALL)
             .unwrap()
             .iter()
             .map(|(r, f)| (r.as_hz(), f.iter().map(|f| f.id.as_byte()).collect()))

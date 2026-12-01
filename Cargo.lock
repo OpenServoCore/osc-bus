@@ -186,7 +186,7 @@ checksum = "4bd422bfb4f24a97243f60b6a4443e63d810c925d8da4bb2d8fde26a7c1d57ec"
 [[package]]
 name = "control-table"
 version = "0.1.0"
-source = "git+https://github.com/OpenServoCore/control-table?branch=main#e1f27f78453a3b3219c15680e9cfb9fbefc05348"
+source = "git+https://github.com/OpenServoCore/control-table?branch=main#747bc64791d3439c71734fc36984897055069112"
 dependencies = [
  "bitflags",
  "control-table-derive",
@@ -196,7 +196,7 @@ dependencies = [
 [[package]]
 name = "control-table-derive"
 version = "0.1.0"
-source = "git+https://github.com/OpenServoCore/control-table?branch=main#e1f27f78453a3b3219c15680e9cfb9fbefc05348"
+source = "git+https://github.com/OpenServoCore/control-table?branch=main#747bc64791d3439c71734fc36984897055069112"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -690,12 +690,12 @@ dependencies = [
 [[package]]
 name = "osc-protocol"
 version = "0.1.0"
-source = "git+https://github.com/OpenServoCore/osc-protocol?branch=main#31535332b851bf0498efffccebd27d38d3f22f20"
+source = "git+https://github.com/OpenServoCore/osc-protocol?branch=main#20f67d95cfd0d8a660fb206bde5cc086265b6f1f"
 
 [[package]]
 name = "osc-servo-abi"
 version = "0.1.0"
-source = "git+https://github.com/OpenServoCore/osc-servo-abi?branch=main#4076c084266c1ca28a492348ce765f660a977fe9"
+source = "git+https://github.com/OpenServoCore/osc-servo-abi?branch=main#a05f953e3daf57c70d5ce7e3ad9db19f253c5d6c"
 dependencies = [
  "bitflags",
  "control-table",
