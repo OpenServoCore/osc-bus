@@ -385,10 +385,15 @@ fn print_diag(d: &Diag) {
     );
     if d.crash_seq == 0 {
         println!("crash record: none");
+    } else if d.cause == record::CAUSE_PANIC {
+        println!(
+            "crash record: #{} panic, returns pc {:#010x} addr {:#010x}",
+            d.crash_seq, d.pc, d.addr
+        );
     } else {
         println!(
-            "crash record: #{} mcause {:#010x} mepc {:#010x} mtval {:#010x}",
-            d.crash_seq, d.mcause, d.mepc, d.mtval
+            "crash record: #{} cause {:#010x} pc {:#010x} addr {:#010x}",
+            d.crash_seq, d.cause, d.pc, d.addr
         );
     }
 }

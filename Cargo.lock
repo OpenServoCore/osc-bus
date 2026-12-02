@@ -186,7 +186,7 @@ checksum = "4bd422bfb4f24a97243f60b6a4443e63d810c925d8da4bb2d8fde26a7c1d57ec"
 [[package]]
 name = "control-table"
 version = "0.1.0"
-source = "git+https://github.com/OpenServoCore/control-table?branch=main#747bc64791d3439c71734fc36984897055069112"
+source = "git+https://github.com/OpenServoCore/control-table?branch=main#5d55a8c0b38e0536f2a74ec48148706a1888aaf5"
 dependencies = [
  "bitflags",
  "control-table-derive",
@@ -196,7 +196,7 @@ dependencies = [
 [[package]]
 name = "control-table-derive"
 version = "0.1.0"
-source = "git+https://github.com/OpenServoCore/control-table?branch=main#747bc64791d3439c71734fc36984897055069112"
+source = "git+https://github.com/OpenServoCore/control-table?branch=main#5d55a8c0b38e0536f2a74ec48148706a1888aaf5"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -610,7 +610,7 @@ checksum = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe"
 [[package]]
 name = "osc-adapter-link"
 version = "0.1.0"
-source = "git+https://github.com/OpenServoCore/osc-host-ch32?branch=main#07e7786b37dd9a004cf79da10315a4afb95cb591"
+source = "git+https://github.com/OpenServoCore/osc-host-ch32?branch=main#8935fbbe0a010ff7a61bc54b4140c84689f3d120"
 dependencies = [
  "osc-protocol",
  "tinyslice",
@@ -656,7 +656,7 @@ dependencies = [
 [[package]]
 name = "osc-host"
 version = "0.1.0"
-source = "git+https://github.com/OpenServoCore/osc-host-ch32?branch=main#07e7786b37dd9a004cf79da10315a4afb95cb591"
+source = "git+https://github.com/OpenServoCore/osc-host-ch32?branch=main#8935fbbe0a010ff7a61bc54b4140c84689f3d120"
 dependencies = [
  "osc-adapter-link",
  "osc-protocol",
@@ -690,12 +690,12 @@ dependencies = [
 [[package]]
 name = "osc-protocol"
 version = "0.1.0"
-source = "git+https://github.com/OpenServoCore/osc-protocol?branch=main#20f67d95cfd0d8a660fb206bde5cc086265b6f1f"
+source = "git+https://github.com/OpenServoCore/osc-protocol?branch=main#bda742cd094e12ac844b27b65d5dc7b52202242c"
 
 [[package]]
 name = "osc-servo-abi"
 version = "0.1.0"
-source = "git+https://github.com/OpenServoCore/osc-servo-abi?branch=main#a05f953e3daf57c70d5ce7e3ad9db19f253c5d6c"
+source = "git+https://github.com/OpenServoCore/osc-servo-abi?branch=main#139be1a88cd3e597ad555eb640081effd03b64ec"
 dependencies = [
  "bitflags",
  "control-table",
@@ -1017,7 +1017,7 @@ dependencies = [
 [[package]]
 name = "tinyslice"
 version = "0.1.0"
-source = "git+https://github.com/OpenServoCore/tinyslice#a5f6c00b08051fcab62fe0134b5fed0366fbdfee"
+source = "git+https://github.com/OpenServoCore/tinyslice#039cb82ff9d3f4643894691b9a2214cf4b2049aa"
 
 [[package]]
 name = "toml"
