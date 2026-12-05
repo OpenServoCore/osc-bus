@@ -97,7 +97,7 @@ enum Cmd {
     },
     /// One raw tinyboot exchange at --rate, the bus back in osc mode after.
     Tb(boot::TbArgs),
-    /// Enumerate every servo (id + UID) -- all supported bauds, or just --baud.
+    /// Enumerate every servo (id + UID) - all supported bauds, or just --baud.
     Discover,
     /// Rescue-pulse the bus to 0.5 M and enumerate whoever answers.
     Rescue {
