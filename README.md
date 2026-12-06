@@ -5,7 +5,7 @@
 
 osc-bus is a command line tool that operates a bus of [OpenServoCore](https://github.com/OpenServoCore) servos from a computer. It works through an osc-adapter. The osc-adapter is the USB adapter that drives the servo bus.
 
-A bus of smart servos needs setup and upkeep from a computer before and between the runs of the robot it drives. osc-native is the bus protocol of the servos. osc-bus does this work over osc-native, with one command for each job.
+A bus of smart servos needs setup and upkeep from a computer before and between the runs of the robot it drives. The servos speak the OSC protocol on the bus. osc-bus does this work over that protocol, with one command for each job.
 
 ## Highlights
 
@@ -51,7 +51,7 @@ osc-bus --id 1 get goal_position
 ## Further reading
 
 - [osc-client](https://github.com/OpenServoCore/osc-client): the library that osc-bus is built on, for programs that drive the bus themselves.
-- [The osc-native protocol specification](https://github.com/OpenServoCore/osc-protocol/blob/main/docs/specification.md): the frames, the management plane (discovery, rescue, SAVE, firmware update) and the timing rules.
+- [The OSC protocol specification](https://github.com/OpenServoCore/osc-protocol/blob/main/docs/specification.md): the frames, the management plane (discovery, rescue, SAVE, firmware update) and the timing rules.
 - [The adapter link specification](https://github.com/OpenServoCore/osc-host-ch32/blob/main/docs/osc-adapter-link.md): how a host talks to the osc-adapter over USB.
 - [Descriptors](https://github.com/OpenServoCore/osc-servo-abi/blob/main/docs/descriptors.md): what a descriptor file holds and how to write one.
 

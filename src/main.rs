@@ -1,4 +1,4 @@
-//! `osc-bus` - the bus driver CLI for an osc-native bus, driven through the
+//! `osc-bus` - the bus driver CLI for an OSC bus, driven through the
 //! osc-adapter: discovery, rescue, id/baud management, firmware updates,
 //! persistence, profiles, one-shot reads/writes, typed get/set/dump, and the
 //! adapter's own management verbs (rails, bootloader). A thin surface over
@@ -36,7 +36,7 @@ use osc_servo_abi::table::{
 #[derive(Parser, Debug)]
 #[command(
     name = "osc-bus",
-    about = "The bus driver CLI: drive an osc-native servo bus through the osc-adapter. osc-ident is the identification, calibration and tuning tool."
+    about = "The bus driver CLI: drive an OSC servo bus through the osc-adapter. osc-ident is the identification, calibration and tuning tool."
 )]
 struct Cli {
     #[command(flatten)]
