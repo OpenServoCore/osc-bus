@@ -511,7 +511,7 @@ fn discover(cli: &Cli) -> Result<()> {
 fn sweep<P: Pipe>(c: &mut Client<P>, rates: &[BaudRate]) -> Result<Vec<(BaudRate, Vec<Found>)>> {
     let mut out = Vec::with_capacity(rates.len());
     for &rate in rates {
-        c.host_baud(rate)?;
+        c.bus_baud(rate)?;
         out.push((rate, c.discover()?));
     }
     // Faster-rate frames a slower servo cannot frame ring at it as junk, which
@@ -527,7 +527,7 @@ fn sweep<P: Pipe>(c: &mut Client<P>, rates: &[BaudRate]) -> Result<Vec<(BaudRate
             if found.is_empty() {
                 continue;
             }
-            c.host_baud(*rate)?;
+            c.bus_baud(*rate)?;
             c.exchange(Id::BROADCAST, Inst::instruction(Opcode::Mgmt, 0), &p[..n])?;
             c.pause(SWEEP_FLUSH_PAUSE);
         }

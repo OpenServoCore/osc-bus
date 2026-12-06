@@ -28,7 +28,7 @@ pub(crate) fn connect(bus: &Bus, ids: &[Id]) -> Result<Client<NusbPipe>> {
             Some(rate) => eprintln!("bus at {} baud", rate.as_hz()),
             None => bail!("no servo bus found at any supported baud"),
         },
-        s => c.host_baud(crate::parse_rate(s)?)?,
+        s => c.bus_baud(crate::parse_rate(s)?)?,
     }
     for (id, held) in c.sync_response_deadline(ids, bus.deadline)? {
         eprintln!(
