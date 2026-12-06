@@ -17,12 +17,12 @@ A bus of smart servos needs setup and upkeep from a computer before and between 
 
 ## Getting started
 
-osc-bus needs an osc-adapter on a USB port and servos with OpenServoCore firmware on its bus. The adapter is a WCH-LinkE that runs the [osc-host-ch32](https://github.com/OpenServoCore/osc-host-ch32) firmware. The [adapter README](https://github.com/OpenServoCore/osc-host-ch32/blob/main/boards/osc-adapter-wchlinke/README.md) tells how to flash it and wire the bus.
+osc-bus needs an osc-adapter on a USB port and servos with OpenServoCore firmware on its bus. The adapter is a WCH-LinkE that runs the [osc-adapter-ch32](https://github.com/OpenServoCore/osc-adapter-ch32) firmware. The [adapter README](https://github.com/OpenServoCore/osc-adapter-ch32/blob/main/boards/osc-adapter-wchlinke/README.md) tells how to flash it and wire the bus.
 
-Install osc-bus with nightly Rust:
+Install osc-bus with stable Rust:
 
 ```sh
-cargo +nightly install --git https://github.com/OpenServoCore/osc-bus
+cargo install --git https://github.com/OpenServoCore/osc-bus
 ```
 
 Then find the servos and look at one of them. Factory-fresh servos all share one id. On a new bus, `osc-bus assign <uid> <id>` first gives each servo its own id.
@@ -52,7 +52,7 @@ osc-bus --id 1 get goal_position
 
 - [osc-client](https://github.com/OpenServoCore/osc-client): the library that osc-bus is built on, for programs that drive the bus themselves.
 - [The OSC protocol specification](https://github.com/OpenServoCore/osc-protocol/blob/main/docs/specification.md): the frames, the management plane (discovery, rescue, SAVE, firmware update) and the timing rules.
-- [The adapter link specification](https://github.com/OpenServoCore/osc-host-ch32/blob/main/docs/osc-adapter-link.md): how a host talks to the osc-adapter over USB.
+- [The adapter link specification](https://github.com/OpenServoCore/osc-adapter-link/blob/main/docs/osc-adapter-link.md): how a host talks to the osc-adapter over USB.
 - [Descriptors](https://github.com/OpenServoCore/osc-servo-abi/blob/main/docs/descriptors.md): what a descriptor file holds and how to write one.
 
 ## Contributing

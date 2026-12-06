@@ -506,7 +506,7 @@ fn discover(cli: &Cli) -> Result<()> {
 }
 
 /// One discovery per rate, then one throwaway root ENUM and a pause at each
-/// rate that found a servo. Leaves the host at the last rate flushed, or at
+/// rate that found a servo. Leaves the bus controller at the last rate flushed, or at
 /// the last rate walked when there is nothing to flush.
 fn sweep<P: Pipe>(c: &mut Client<P>, rates: &[BaudRate]) -> Result<Vec<(BaudRate, Vec<Found>)>> {
     let mut out = Vec::with_capacity(rates.len());
