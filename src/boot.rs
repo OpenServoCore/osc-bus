@@ -1,6 +1,7 @@
-//! Firmware update (link sec 5): `osc-bus boot` steps one at a time, for fresh
-//! boards and recovery, and `osc-bus flash`, the whole session over the running
-//! fleet. `osc-bus tb`: one raw tinyboot exchange (link sec 7) for the bench.
+//! Firmware update (adapter-protocol sec 6): `osc-bus boot` steps one at a time,
+//! for fresh boards and recovery, and `osc-bus flash`, the whole session over the
+//! running fleet. `osc-bus tb`: one raw tinyboot exchange (adapter-protocol
+//! sec 8) for the bench.
 
 use std::io::Write as _;
 use std::path::PathBuf;
@@ -12,7 +13,7 @@ use osc_client::blocking::Client;
 use osc_client::boot::{self, BootDevice, CHIP_UID, Chosen, Fate, Image, Phase, Progress, Report};
 use osc_client::mgmt::Found;
 use osc_client::nusb::NusbPipe;
-use osc_client::{BaudRate, BusMode, DEFAULT_GUARD, Error, Id, TbExpect, TbReply};
+use osc_client::{BaudRate, BusMode, DEFAULT_GUARD, Error, Id, TbReply};
 
 use crate::{bus, hex, parse_hex, parse_rate};
 
@@ -391,15 +392,17 @@ fn report_lines(r: &Report) -> (Vec<String>, bool) {
 pub(crate) fn tb(a: &TbArgs) -> Result<()> {
     let addr = parse_u32(&a.addr)?;
     let data = parse_hex(&a.data)?;
+    let window = Duration::from_micros(a.window_us);
+    let window_us = u32::try_from(a.window_us).unwrap_or(u32::MAX);
     let (expect, window) = match a.expect {
-        Expect::None => (TbExpect::None, Duration::ZERO),
-        Expect::One => (TbExpect::One, Duration::from_micros(a.window_us)),
-        Expect::Collect => (TbExpect::Collect, Duration::from_micros(a.window_us)),
+        Expect::None => (osc_client::Expect::None, Duration::ZERO),
+        Expect::One => (osc_client::Expect::One { window_us }, window),
+        Expect::Collect => (osc_client::Expect::Collect { window_us }, window),
     };
     let mut c = Client::connect(NusbPipe::open()?)?;
     c.set_guard(window + DEFAULT_GUARD);
     let reply = tinyboot(&mut c, a.rate, |c| {
-        Ok(c.tb_exchange(expect, window, a.cmd.byte(), addr, a.flags, &data)?)
+        Ok(c.tb_exchange(expect, a.cmd.byte(), addr, a.flags, &data)?)
     })?;
     for l in tb_lines(&reply) {
         println!("{l}");
