@@ -30,7 +30,7 @@ use osc_protocol::frame::EnumReq;
 use osc_protocol::wire::{MAX_PAYLOAD, UID_LEN};
 use osc_servo_abi::table::{
     addr::identity::common::MODEL_NUMBER,
-    profile::{SPANS_PER_SLOT, SpanWord, slot_addr},
+    profile::{PROFILE_SLOTS, SPANS_PER_SLOT, SpanWord, slot_addr},
 };
 
 #[derive(Parser, Debug)]
@@ -464,6 +464,12 @@ fn parse_span(s: &str) -> Result<(u16, u8)> {
     Ok((addr, count))
 }
 
+/// The table address of a profile slot's span words.
+fn profile_slot_addr(slot: u8) -> Result<u16> {
+    slot_addr(slot)
+        .ok_or_else(|| anyhow::anyhow!("no such slot {slot}, slots are 0..={}", PROFILE_SLOTS - 1))
+}
+
 fn ids_or_default(ids: &[u8], id: u8) -> Vec<Id> {
     if ids.is_empty() {
         vec![Id::new(id)]
@@ -693,7 +699,7 @@ fn health_line<P: osc_client::pipe::Pipe>(
 fn profile(c: &mut Client<NusbPipe>, id: Id, cmd: &ProfileCmd) -> Result<()> {
     match cmd {
         ProfileCmd::Get { slot } => {
-            let words = c.read(id, slot_addr(*slot), SPANS_PER_SLOT as u16 * 2)?;
+            let words = c.read(id, profile_slot_addr(*slot)?, SPANS_PER_SLOT as u16 * 2)?;
             let mut total = 0u16;
             for pair in words.as_chunks::<2>().0 {
                 let w = SpanWord::from_bits(u16::from_le_bytes(*pair));
@@ -722,7 +728,7 @@ fn profile(c: &mut Client<NusbPipe>, id: Id, cmd: &ProfileCmd) -> Result<()> {
                 data.extend_from_slice(&word.to_bits().to_le_bytes());
             }
             data.resize(SPANS_PER_SLOT * 2, 0);
-            c.write(id, slot_addr(*slot), &data)?;
+            c.write(id, profile_slot_addr(*slot)?, &data)?;
             if spans.is_empty() {
                 println!("slot {slot}: cleared");
             } else {
@@ -1111,7 +1117,7 @@ mod tests {
     use osc_client::{BaudRate, Id, MgmtOp};
     use osc_servo_abi::table::addr::config::common::BAUD_RATE_IDX;
 
-    use super::{fmt_uptime, health_line, sweep};
+    use super::{fmt_uptime, health_line, profile_slot_addr, sweep};
 
     /// After the walks, each rate that found a servo gets one root ENUM
     /// (answered by the servo at that rate) and then 50 ms of quiet before
@@ -1178,6 +1184,16 @@ mod tests {
         assert!(
             longest(single) < 50_000,
             "a single-rate discover sends no flush"
+        );
+    }
+
+    /// A slot past the region is refused before anything goes on the bus.
+    #[test]
+    fn a_slot_past_the_profile_region_is_no_such_slot() {
+        assert_eq!(profile_slot_addr(3).unwrap(), 0x2F0);
+        assert_eq!(
+            profile_slot_addr(4).unwrap_err().to_string(),
+            "no such slot 4, slots are 0..=3"
         );
     }
 
