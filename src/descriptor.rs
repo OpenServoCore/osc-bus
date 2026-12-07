@@ -67,6 +67,7 @@ pub fn select(reg: &Registry, model: u16, fw: u16) -> Result<(&Descriptor, Optio
             external_dir().display(),
         ),
         Selection::UnknownModel => {}
+        _ => {}
     }
     let known: Vec<&Descriptor> = reg.iter().collect();
     // model 0 is unassigned (unprovisioned or dev firmware). With exactly
@@ -175,6 +176,7 @@ pub fn encode(field: &Field, s: &str) -> Result<Vec<u8>> {
         }),
         Kind::Enum => Value::Enum(enum_value(field, s)?),
         Kind::Bytes => Value::Bytes(parse_hex(s)?),
+        _ => bail!("field {} has a kind this osc-bus does not know", field.name),
     };
     osc_client::descriptor::encode(field, &v).with_context(|| format!("field {}", field.name))
 }
