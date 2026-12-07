@@ -12,7 +12,7 @@ The first release.
 - Register access by address: `read`, `write`, `gread`, `gwrite` and `commit`, with `--hold` and `--noreply`.
 - Register access by name through a descriptor: `get`, `set` and `dump`. The newest descriptor of osc-servo-abi is built in. Descriptor files in `~/.config/osc/descriptors/` or `$OSC_CONFIG_DIR/descriptors/` add to it or replace it.
 - Profile slots: `profile get` and `profile set`, which refuse a slot past the last one.
-- Firmware update: `flash` for a fleet in one session, `boot` with `enter`, `check`, `list`, `flash` and `reset` for one step at a time, and `tb` for one raw tinyboot exchange.
+- Firmware update: `flash` for a fleet in one session, `boot` with `enter`, `check`, `list`, `flash` and `reset` for one step at a time, and `tb` for one raw tinyboot exchange. A `flash` that the adapter session stops prints the devices judged up to the stop before the error.
 - `clapper`, which flashes the STAT lamp and prints the time of each flash.
 - `--baud auto`, the default, finds the bus rate. `--deadline` sets the response deadline on the adapter and on each servo a command addresses.
 - `info` prints the adapter's protocol version and crash record.

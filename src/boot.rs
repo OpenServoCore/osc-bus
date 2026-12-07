@@ -142,8 +142,19 @@ pub(crate) fn flash(a: &FlashArgs, bus: &bus::Bus) -> Result<()> {
         rate.as_hz()
     );
     let mut line = Line::default();
-    let report = c.boot_update(&image, &chosen, rate, |p| line.progress(p))?;
+    let report = c.boot_update(&image, &chosen, rate, |p| line.progress(p));
     line.end();
+    let report = match report {
+        Ok(report) => report,
+        Err(e) => {
+            if !e.report.devices.is_empty() {
+                for l in report_lines(&e.report).0 {
+                    println!("{l}");
+                }
+            }
+            return Err(e.error.into());
+        }
+    };
     let (lines, ok) = report_lines(&report);
     for l in &lines {
         println!("{l}");
@@ -209,7 +220,12 @@ pub(crate) fn boot(cmd: &BootCmd, bus: &bus::Bus) -> Result<()> {
                     line.end();
                     match r {
                         Ok(()) => println!("uid {}: installed", uid_hex(uid)),
-                        Err(e @ (Error::Pipe(_) | Error::Link(_))) => return Err(e.into()),
+                        Err(
+                            e @ (Error::Pipe(_)
+                            | Error::Link(_)
+                            | Error::Invalid(_)
+                            | Error::UnexpectedReply(_)),
+                        ) => return Err(e.into()),
                         Err(e) => {
                             println!("uid {}: FAILED: {e}", uid_hex(uid));
                             failed += 1;
@@ -326,6 +342,7 @@ impl Line {
                     self.end();
                 }
             }
+            _ => {}
         }
     }
 
@@ -343,6 +360,7 @@ fn phase(p: Phase) -> &'static str {
         Phase::Install => "install",
         Phase::Reset => "every bootloader back to its app",
         Phase::Confirm => "confirm",
+        _ => "next phase",
     }
 }
 
@@ -363,6 +381,7 @@ fn fate(f: &Fate) -> String {
         Fate::Waiting => {
             "WAITING: a bootloader off the roster, left alone (osc-bus boot flash)".into()
         }
+        _ => "a fate this osc-bus does not know".into(),
     }
 }
 
@@ -520,28 +539,28 @@ mod tests {
     }
 
     fn dev(uid: &[u8], id: Option<u8>, fate: Fate) -> Device {
-        Device {
-            uid: uid.to_vec(),
-            id: id.map(Id::new),
-            fate,
-        }
+        Device::new(uid.to_vec(), id.map(Id::new), fate)
+    }
+
+    fn report(devices: Vec<Device>) -> Report {
+        let mut r = Report::default();
+        r.devices = devices;
+        r
     }
 
     #[test]
     fn report_names_each_device_and_its_fate() {
         let (a, b) = ([0x11, 0x22, 0x33], [0xab, 0xcd, 0xef]);
-        let r = Report {
-            devices: vec![
-                dev(&a, Some(1), Fate::Confirmed),
-                dev(&b, None, Fate::Unconfirmed(None)),
-                dev(&[], Some(7), Fate::NotFound),
-                dev(
-                    &[0x01],
-                    Some(2),
-                    Fate::Failed(Error::Boot(boot::Status::WriteError)),
-                ),
-            ],
-        };
+        let r = report(vec![
+            dev(&a, Some(1), Fate::Confirmed),
+            dev(&b, None, Fate::Unconfirmed(None)),
+            dev(&[], Some(7), Fate::NotFound),
+            dev(
+                &[0x01],
+                Some(2),
+                Fate::Failed(Error::Boot(boot::Status::WriteError)),
+            ),
+        ]);
         let (lines, ok) = report_lines(&r);
         assert_eq!(
             lines,
@@ -549,13 +568,11 @@ mod tests {
                 "uid 332211                    id 1    installed, version confirmed",
                 "uid efcdab                    id -    installed, version unread (no single osc id)",
                 "uid -                         id 7    NOT FOUND: not on the roster",
-                "uid 01                        id 2    FAILED: bootloader answered WriteError",
+                "uid 01                        id 2    FAILED: the bootloader answered WRITE_ERROR: a flash write or erase failed",
             ]
         );
         assert!(!ok);
-        let r = Report {
-            devices: vec![dev(&a, Some(1), Fate::Confirmed)],
-        };
+        let r = report(vec![dev(&a, Some(1), Fate::Confirmed)]);
         assert!(report_lines(&r).1);
     }
 
@@ -626,15 +643,16 @@ mod tests {
             app_line(BaudRate::B3000000, &found()),
             " 3000000: id 2   boot uid 0c0b0a090807060504030201"
         );
-        let info = |app_version| boot::BootInfo {
-            capacity: 58_112,
-            erase_size: 256,
-            boot_version: 0x0840,
-            app_version,
-            mode: 0,
-            boot_baud: 0xFF,
-            compat: 0x1234_abcd,
-            max_payload: 64,
+        let info = |app_version| {
+            let mut i = boot::BootInfo::default();
+            i.capacity = 58_112;
+            i.erase_size = 256;
+            i.boot_version = 0x0840;
+            i.app_version = app_version;
+            i.boot_baud = 0xFF;
+            i.compat = 0x1234_abcd;
+            i.max_payload = 64;
+            i
         };
         let d = |app_version| BootDevice {
             uid: vec![0x01, 0x02, 0x03],
@@ -652,21 +670,17 @@ mod tests {
 
     #[test]
     fn tb_prints_each_frame_and_the_garble() {
-        let r = TbReply {
-            frames: vec![TbFrame {
-                slot: 3,
-                cmd: 0x05,
-                status: 0x01,
-                addr: 0x0400,
-                flags: 0,
-                data: vec![0xde, 0xad],
-            }],
-            outcome: Outcome::Complete,
-            tick: 0,
-            garble: 2,
-            trailing: false,
-            laps: 0,
-        };
+        let mut r = TbReply::default();
+        r.frames = vec![TbFrame {
+            slot: 3,
+            cmd: 0x05,
+            status: 0x01,
+            addr: 0x0400,
+            flags: 0,
+            data: vec![0xde, 0xad],
+        }];
+        r.outcome = Outcome::Complete;
+        r.garble = 2;
         assert_eq!(
             tb_lines(&r),
             [
