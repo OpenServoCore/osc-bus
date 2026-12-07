@@ -22,9 +22,9 @@ use osc_client::calib::GearClass;
 use osc_client::mgmt::{Found, Uid};
 use osc_client::nusb::NusbPipe;
 use osc_client::pipe::Pipe;
-use osc_client::record::{self, Diag};
-use osc_client::session::LinkInfo;
-use osc_client::{BaudRate, Id, Inst, Opcode, ResultCode};
+use osc_client::protocol::code::Features;
+use osc_client::protocol::result::{self, Diag};
+use osc_client::{AdapterInfo, BaudRate, BusMode, Id, Inst, Opcode, ResultCode};
 use osc_protocol::build;
 use osc_protocol::frame::EnumReq;
 use osc_protocol::wire::{MAX_PAYLOAD, UID_LEN};
@@ -50,7 +50,7 @@ struct Cli {
 
 #[derive(Subcommand, Debug)]
 enum Cmd {
-    /// Adapter link info (version, tick rate).
+    /// Adapter info (protocol version, tick rate).
     Info,
     /// Read the DUT power rail state (3V3 / 5V) without driving it.
     Rails,
@@ -311,31 +311,34 @@ fn print_rails((v3v3, v5): (bool, bool)) -> Result<()> {
     Ok(())
 }
 
-fn print_info(info: &LinkInfo) {
+fn print_info(info: &AdapterInfo) {
     const FEATURES: [(u16, &str); 4] = [
-        (record::FEATURE_INSTRUMENT, "instrument"),
-        (record::FEATURE_RAILS, "rails"),
-        (record::FEATURE_ADAPTER_IAP, "adapter-iap"),
-        (record::FEATURE_TINYBOOT, "tinyboot"),
+        (Features::INSTRUMENT, "instrument"),
+        (Features::RAILS, "rails"),
+        (Features::ADAPTER_IAP, "adapter-iap"),
+        (Features::TINYBOOT, "tinyboot"),
     ];
     let mut names: Vec<String> = FEATURES
         .iter()
-        .filter(|(bit, _)| info.features & bit != 0)
+        .filter(|(bit, _)| info.features.has(*bit))
         .map(|(_, name)| name.to_string())
         .collect();
     let known = FEATURES.iter().fold(0, |m, (bit, _)| m | bit);
-    if info.features & !known != 0 {
-        names.push(format!("{:#06x}", info.features & !known));
+    if info.features.0 & !known != 0 {
+        names.push(format!("{:#06x}", info.features.0 & !known));
     }
     if names.is_empty() {
         names.push("none".into());
     }
     let mode = match info.mode {
-        record::MODE_OSC => "osc".to_string(),
-        record::MODE_TINYBOOT => "tinyboot".to_string(),
-        other => format!("{other:#04x}"),
+        BusMode::Osc => "osc".to_string(),
+        BusMode::Tinyboot => "tinyboot".to_string(),
+        other => format!("{:#04x}", other.as_byte()),
     };
-    println!("osc-adapter: {} ticks/us", info.ticks_per_us);
+    println!(
+        "osc-adapter: protocol version {}, {} ticks/us",
+        info.version, info.ticks_per_us
+    );
     println!("features: {}", names.join(" "));
     println!(
         "limits: request {} B, response {} B, tinyboot payload {} B",
@@ -348,14 +351,36 @@ fn print_info(info: &LinkInfo) {
     print_diag(&info.diag);
 }
 
+/// The main-loop phases 1 to 7 of the osc-adapter-ch32 image; another
+/// adapter's values print as numbers.
+const ADAPTER_CH32_PHASES: [&str; 7] = [
+    "bringup",
+    "usb-poll",
+    "pipe",
+    "adapter-req",
+    "pump",
+    "usb-tx",
+    "hse-fail",
+];
+
+fn phase_name(phase: u8) -> String {
+    match phase {
+        result::PHASE_NONE => "none".to_string(),
+        p => match ADAPTER_CH32_PHASES.get(usize::from(p) - 1) {
+            Some(name) => name.to_string(),
+            None => p.to_string(),
+        },
+    }
+}
+
 fn print_diag(d: &Diag) {
     const RESETS: [(u8, &str); 6] = [
-        (record::RESET_PIN, "PIN"),
-        (record::RESET_POR, "POR"),
-        (record::RESET_SFT, "SFT"),
-        (record::RESET_IWDG, "IWDG"),
-        (record::RESET_WWDG, "WWDG"),
-        (record::RESET_LPWR, "LPWR"),
+        (result::RESET_PIN, "PIN"),
+        (result::RESET_POWER_ON, "POR"),
+        (result::RESET_SOFTWARE, "SFT"),
+        (result::RESET_WATCHDOG, "IWDG"),
+        (result::RESET_WINDOW_WATCHDOG, "WWDG"),
+        (result::RESET_LOW_POWER, "LPWR"),
     ];
     let mut causes: Vec<&str> = RESETS
         .iter()
@@ -365,27 +390,17 @@ fn print_diag(d: &Diag) {
     if causes.is_empty() {
         causes.push("none");
     }
-    let phase = match d.phase {
-        record::PHASE_NONE => "none".to_string(),
-        record::PHASE_BRINGUP => "bringup".to_string(),
-        record::PHASE_USB_POLL => "usb-poll".to_string(),
-        record::PHASE_PIPE => "pipe".to_string(),
-        record::PHASE_ADAPTER_REQ => "adapter-req".to_string(),
-        record::PHASE_PUMP => "pump".to_string(),
-        record::PHASE_USB_TX => "usb-tx".to_string(),
-        record::PHASE_HSE_FAIL => "hse-fail".to_string(),
-        other => format!("{other:#04x}"),
-    };
+    let phase = phase_name(d.phase);
     println!("uptime: {}", fmt_uptime(d.uptime_ms));
     println!("resets since power-on: {}", d.resets);
     println!(
-        "last reset: {} at phase {phase}; hse failures {}",
+        "last reset: {} at phase {phase}; crystal failures {}",
         causes.join("+"),
-        d.hse_fail
+        d.crystal_fail
     );
     if d.crash_seq == 0 {
         println!("crash record: none");
-    } else if d.cause == record::CAUSE_PANIC {
+    } else if d.cause == result::CAUSE_PANIC {
         println!(
             "crash record: #{} panic, returns pc {:#010x} addr {:#010x}",
             d.crash_seq, d.pc, d.addr
@@ -877,8 +892,7 @@ fn main() -> Result<()> {
         Cmd::Rail3v3 { on } => print_rails(connect()?.set_rail_3v3(*on)?),
         Cmd::Rail5v { on } => print_rails(connect()?.set_rail_5v(*on)?),
         Cmd::Bootloader => {
-            let mut c = connect()?;
-            c.enter_bootloader()?;
+            osc_client::blocking::enter_bootloader(NusbPipe::open()?)?;
             println!("adapter resets to the WCH bootloader (4348:55e0); use wlink-iap");
             Ok(())
         }
@@ -1117,7 +1131,7 @@ mod tests {
     use osc_client::{BaudRate, Id, MgmtOp};
     use osc_servo_abi::table::addr::config::common::BAUD_RATE_IDX;
 
-    use super::{fmt_uptime, health_line, profile_slot_addr, sweep};
+    use super::{fmt_uptime, health_line, phase_name, profile_slot_addr, sweep};
 
     /// After the walks, each rate that found a servo gets one root ENUM
     /// (answered by the servo at that rate) and then 50 ms of quiet before
@@ -1195,6 +1209,15 @@ mod tests {
             profile_slot_addr(4).unwrap_err().to_string(),
             "no such slot 4, slots are 0..=3"
         );
+    }
+
+    #[test]
+    fn phases_past_the_adapter_ch32_table_print_as_numbers() {
+        assert_eq!(phase_name(0), "none");
+        assert_eq!(phase_name(1), "bringup");
+        assert_eq!(phase_name(7), "hse-fail");
+        assert_eq!(phase_name(8), "8");
+        assert_eq!(phase_name(255), "255");
     }
 
     #[test]

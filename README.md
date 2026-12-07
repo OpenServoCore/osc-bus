@@ -19,6 +19,8 @@ A bus of smart servos needs setup and upkeep from a computer before and between 
 
 osc-bus needs an osc-adapter on a USB port and servos with OpenServoCore firmware on its bus. The adapter is a WCH-LinkE that runs the [osc-adapter-ch32](https://github.com/OpenServoCore/osc-adapter-ch32) firmware. The [adapter README](https://github.com/OpenServoCore/osc-adapter-ch32/blob/main/boards/osc-adapter-wchlinke/README.md) tells how to flash it and wire the bus.
 
+osc-bus speaks version 1 of the adapter protocol. On an adapter whose firmware speaks another version, every command stops with a message to update the adapter, except `osc-bus bootloader`, which hands any adapter to its bootloader for that update.
+
 Install osc-bus with stable Rust:
 
 ```sh
@@ -52,7 +54,7 @@ osc-bus --id 1 get goal_position
 
 - [osc-client](https://github.com/OpenServoCore/osc-client): the library that osc-bus is built on, for programs that drive the bus themselves.
 - [The OSC protocol specification](https://github.com/OpenServoCore/osc-protocol/blob/main/docs/specification.md): the frames, the management plane (discovery, rescue, SAVE, firmware update) and the timing rules.
-- [The adapter link specification](https://github.com/OpenServoCore/osc-adapter-link/blob/main/docs/osc-adapter-link.md): how a host talks to the osc-adapter over USB.
+- [The OSC adapter protocol specification](https://github.com/OpenServoCore/osc-adapter-protocol/blob/main/docs/specification.md): how a host talks to the osc-adapter over USB.
 - [Descriptors](https://github.com/OpenServoCore/osc-servo-abi/blob/main/docs/descriptors.md): what a descriptor file holds and how to write one.
 
 ## Contributing
