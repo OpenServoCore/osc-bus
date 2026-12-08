@@ -17,13 +17,13 @@ mod state;
 
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
+use osc_client::adapter_protocol::code::Features;
+use osc_client::adapter_protocol::result::{self, Diag};
 use osc_client::blocking::Client;
 use osc_client::calib::GearClass;
 use osc_client::mgmt::{Found, Uid};
 use osc_client::nusb::NusbPipe;
 use osc_client::pipe::Pipe;
-use osc_client::protocol::code::Features;
-use osc_client::protocol::result::{self, Diag};
 use osc_client::{AdapterInfo, BaudRate, BusMode, Id, Inst, Opcode, ResultCode};
 use osc_protocol::build;
 use osc_protocol::frame::EnumReq;
@@ -640,7 +640,7 @@ fn enum_probe(c: &mut Client<NusbPipe>, prefix_len: u8, prefix_hex: &str) -> Res
     for s in &reply.statuses {
         println!(
             "status: id {:<3} {:?} payload {}",
-            s.id,
+            s.id.as_byte(),
             s.result,
             hex(&s.payload)
         );
@@ -1039,14 +1039,14 @@ fn main() -> Result<()> {
                 println!(
                     "slot {} id {:<3} {:?}{}  {}",
                     s.slot,
-                    s.id,
+                    s.id.as_byte(),
                     s.result,
                     if s.alert { " ALERT" } else { "" },
                     hex(&s.payload),
                 );
             }
             for s in chain.statuses.iter().filter(|s| s.alert) {
-                state::alert(&mut c, Id::new(s.id))?;
+                state::alert(&mut c, s.id)?;
             }
             match chain.timeout_slot {
                 Some(slot) => bail!("chain timed out at slot {slot}"),
@@ -1066,14 +1066,14 @@ fn main() -> Result<()> {
             let pairs: Vec<(Id, &[u8])> = ids.iter().map(|&id| (id, data.as_slice())).collect();
             let a = parse_u16(addr)?;
             if *hold {
-                c.gwrite_hold(a, data.len() as u8, &pairs)?;
+                c.gwrite_hold(a, data.len() as u16, &pairs)?;
                 println!(
                     "staged {} B x {} target(s) at {addr} (HOLD; COMMIT applies)",
                     data.len(),
                     pairs.len(),
                 );
             } else {
-                c.gwrite(a, data.len() as u8, &pairs)?;
+                c.gwrite(a, data.len() as u16, &pairs)?;
                 println!(
                     "sent {} B x {} target(s) at {addr}",
                     data.len(),
