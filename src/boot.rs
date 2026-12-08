@@ -10,7 +10,9 @@ use std::time::Duration;
 use anyhow::{Context, Result, bail};
 use clap::ValueEnum;
 use osc_client::blocking::Client;
-use osc_client::boot::{self, BootDevice, CHIP_UID, Chosen, Fate, Image, Phase, Progress, Report};
+use osc_client::boot::{
+    self, BootDevice, BootUid, CHIP_UID, Chosen, Fate, Image, Phase, Progress, Report,
+};
 use osc_client::mgmt::Found;
 use osc_client::nusb::NusbPipe;
 use osc_client::{BaudRate, BusMode, DEFAULT_GUARD, Error, Id, TbReply};
@@ -202,9 +204,9 @@ pub(crate) fn boot(cmd: &BootCmd, bus: &bus::Bus) -> Result<()> {
         }
         BootCmd::Flash { file, rate, uids } => {
             let image = read_image(file)?;
-            let uids: Vec<Vec<u8>> = uids
+            let uids: Vec<BootUid> = uids
                 .iter()
-                .map(|u| parse_boot_uid(u))
+                .map(|u| parse_boot_uid(u).map(BootUid))
                 .collect::<Result<_>>()?;
             let failed = tinyboot(&mut Client::connect(NusbPipe::open()?)?, *rate, |c| {
                 let mut failed = 0;
@@ -219,7 +221,7 @@ pub(crate) fn boot(cmd: &BootCmd, bus: &bus::Bus) -> Result<()> {
                     });
                     line.end();
                     match r {
-                        Ok(()) => println!("uid {}: installed", uid_hex(uid)),
+                        Ok(()) => println!("uid {}: installed", uid_hex(uid.as_bytes())),
                         Err(
                             e @ (Error::Pipe(_)
                             | Error::Link(_)
@@ -227,7 +229,7 @@ pub(crate) fn boot(cmd: &BootCmd, bus: &bus::Bus) -> Result<()> {
                             | Error::UnexpectedReply(_)),
                         ) => return Err(e.into()),
                         Err(e) => {
-                            println!("uid {}: FAILED: {e}", uid_hex(uid));
+                            println!("uid {}: FAILED: {e}", uid_hex(uid.as_bytes()));
                             failed += 1;
                         }
                     }
@@ -301,7 +303,7 @@ fn list_line(d: &BootDevice) -> String {
     };
     format!(
         "uid {}  compat {:#010x}  app {app}  boot {}",
-        uid_hex(&d.uid),
+        uid_hex(d.uid.as_bytes()),
         d.info.compat,
         version(d.info.boot_version)
     )
@@ -335,7 +337,7 @@ impl Line {
                 written,
                 total,
             } => {
-                print!("\r  {}: {written}/{total} B", uid_hex(uid));
+                print!("\r  {}: {written}/{total} B", uid_hex(uid.as_bytes()));
                 let _ = std::io::stdout().flush();
                 self.open = true;
                 if written == total {
@@ -392,10 +394,10 @@ fn report_lines(r: &Report) -> (Vec<String>, bool) {
         .devices
         .iter()
         .map(|d| {
-            let uid = if d.uid.is_empty() {
+            let uid = if d.uid.as_bytes().is_empty() {
                 "-".into()
             } else {
-                uid_hex(&d.uid)
+                uid_hex(d.uid.as_bytes())
             };
             let id = d.id.map_or("-".into(), |i| i.as_byte().to_string());
             format!("uid {uid:<24}  id {id:<3}  {}", fate(&d.fate))
@@ -539,7 +541,7 @@ mod tests {
     }
 
     fn dev(uid: &[u8], id: Option<u8>, fate: Fate) -> Device {
-        Device::new(uid.to_vec(), id.map(Id::new), fate)
+        Device::new(BootUid(uid.to_vec()), id.map(Id::new), fate)
     }
 
     fn report(devices: Vec<Device>) -> Report {
@@ -558,7 +560,7 @@ mod tests {
             dev(
                 &[0x01],
                 Some(2),
-                Fate::Failed(Error::Boot(boot::Status::WriteError)),
+                Fate::Failed(Error::Boot(boot::TbStatus::WriteError)),
             ),
         ]);
         let (lines, ok) = report_lines(&r);
@@ -655,7 +657,7 @@ mod tests {
             i
         };
         let d = |app_version| BootDevice {
-            uid: vec![0x01, 0x02, 0x03],
+            uid: BootUid(vec![0x01, 0x02, 0x03]),
             info: info(app_version),
         };
         assert_eq!(
