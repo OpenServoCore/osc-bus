@@ -178,7 +178,7 @@ pub(crate) fn boot(cmd: &BootCmd, bus: &bus::Bus) -> Result<()> {
             Ok(())
         }
         BootCmd::Check => {
-            let mut c = Client::connect(NusbPipe::open()?)?;
+            let mut c = Client::connect(bus.open()?)?;
             c.sync_response_deadline(&[], bus.deadline)?;
             let apps = c.boot_apps()?;
             if apps.is_empty() {
@@ -191,7 +191,7 @@ pub(crate) fn boot(cmd: &BootCmd, bus: &bus::Bus) -> Result<()> {
             bail!("{} app(s) answering", apps.len());
         }
         BootCmd::List { rate } => {
-            let devices = tinyboot(&mut Client::connect(NusbPipe::open()?)?, *rate, |c| {
+            let devices = tinyboot(&mut Client::connect(bus.open()?)?, *rate, |c| {
                 Ok(c.boot_list()?)
             })?;
             if devices.is_empty() {
@@ -208,7 +208,7 @@ pub(crate) fn boot(cmd: &BootCmd, bus: &bus::Bus) -> Result<()> {
                 .iter()
                 .map(|u| parse_boot_uid(u).map(BootUid))
                 .collect::<Result<_>>()?;
-            let failed = tinyboot(&mut Client::connect(NusbPipe::open()?)?, *rate, |c| {
+            let failed = tinyboot(&mut Client::connect(bus.open()?)?, *rate, |c| {
                 let mut failed = 0;
                 for uid in &uids {
                     let mut line = Line::default();
@@ -242,7 +242,7 @@ pub(crate) fn boot(cmd: &BootCmd, bus: &bus::Bus) -> Result<()> {
             Ok(())
         }
         BootCmd::Reset { rate } => {
-            tinyboot(&mut Client::connect(NusbPipe::open()?)?, *rate, |c| {
+            tinyboot(&mut Client::connect(bus.open()?)?, *rate, |c| {
                 Ok(c.boot_reset_all()?)
             })?;
             println!("reset sent to every bootloader at {rate}");
@@ -410,7 +410,7 @@ fn report_lines(r: &Report) -> (Vec<String>, bool) {
     (lines, ok)
 }
 
-pub(crate) fn tb(a: &TbArgs) -> Result<()> {
+pub(crate) fn tb(a: &TbArgs, bus: &bus::Bus) -> Result<()> {
     let addr = parse_u32(&a.addr)?;
     let data = parse_hex(&a.data)?;
     let window = Duration::from_micros(a.window_us);
@@ -420,7 +420,7 @@ pub(crate) fn tb(a: &TbArgs) -> Result<()> {
         Expect::One => (osc_client::Expect::One { window_us }, window),
         Expect::Collect => (osc_client::Expect::Collect { window_us }, window),
     };
-    let mut c = Client::connect(NusbPipe::open()?)?;
+    let mut c = Client::connect(bus.open()?)?;
     c.set_guard(window + DEFAULT_GUARD);
     let reply = tinyboot(&mut c, a.rate, |c| {
         Ok(c.tb_exchange(expect, a.cmd.byte(), addr, a.flags, &data)?)

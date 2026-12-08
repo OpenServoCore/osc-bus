@@ -50,6 +50,9 @@ struct Cli {
 
 #[derive(Subcommand, Debug)]
 enum Cmd {
+    /// List the adapters on USB, one line each: serial number, USB bus and
+    /// address, link speed.
+    Adapters,
     /// Adapter info (protocol version, tick rate).
     Info,
     /// Read the DUT power rail state (3V3 / 5V) without driving it.
@@ -493,16 +496,33 @@ fn ids_or_default(ids: &[u8], id: u8) -> Vec<Id> {
     }
 }
 
-fn connect() -> Result<Client<NusbPipe>> {
-    Ok(Client::connect(NusbPipe::open()?)?)
+fn connect(bus: &bus::Bus) -> Result<Client<NusbPipe>> {
+    Ok(Client::connect(bus.open()?)?)
 }
 
 fn connect_bus(cli: &Cli) -> Result<Client<NusbPipe>> {
     bus::connect(&cli.bus, &cli.cmd.targets(cli.id))
 }
 
+fn adapters() -> Result<()> {
+    let ports = NusbPipe::list()?;
+    if ports.is_empty() {
+        bail!("no OSC adapter on the bus");
+    }
+    for p in &ports {
+        println!(
+            "serial {:<20} bus {:<3} address {:<3} speed {}",
+            p.serial.as_deref().unwrap_or("(no serial number)"),
+            p.bus,
+            p.address,
+            p.speed.unwrap_or("unknown"),
+        );
+    }
+    Ok(())
+}
+
 fn discover(cli: &Cli) -> Result<()> {
-    let mut c = connect()?;
+    let mut c = connect(&cli.bus)?;
     let rates: Vec<BaudRate> = match cli.bus.baud.as_str() {
         "auto" => BaudRate::ALL.to_vec(),
         s => vec![parse_rate(s)?],
@@ -561,8 +581,8 @@ fn sweep<P: Pipe>(c: &mut Client<P>, rates: &[BaudRate]) -> Result<Vec<(BaudRate
 /// the throwaway's late reply lands in the pause.
 const SWEEP_FLUSH_PAUSE: std::time::Duration = std::time::Duration::from_millis(50);
 
-fn rescue(set_baud: Option<&str>, do_save: bool) -> Result<()> {
-    let mut c = connect()?;
+fn rescue(bus: &bus::Bus, set_baud: Option<&str>, do_save: bool) -> Result<()> {
+    let mut c = connect(bus)?;
     c.rescue()?;
     // Servo-side confirm completes ~100 us after the pulse ends.
     c.pause(std::time::Duration::from_millis(2));
@@ -883,24 +903,25 @@ fn main() -> Result<()> {
     let cli = Cli::parse();
     let id = Id::new(cli.id);
     match &cli.cmd {
+        Cmd::Adapters => adapters(),
         Cmd::Info => {
-            let c = connect()?;
+            let c = connect(&cli.bus)?;
             print_info(&c.info());
             Ok(())
         }
-        Cmd::Rails => print_rails(connect()?.rails()?),
-        Cmd::Rail3v3 { on } => print_rails(connect()?.set_rail_3v3(*on)?),
-        Cmd::Rail5v { on } => print_rails(connect()?.set_rail_5v(*on)?),
+        Cmd::Rails => print_rails(connect(&cli.bus)?.rails()?),
+        Cmd::Rail3v3 { on } => print_rails(connect(&cli.bus)?.set_rail_3v3(*on)?),
+        Cmd::Rail5v { on } => print_rails(connect(&cli.bus)?.set_rail_5v(*on)?),
         Cmd::Bootloader => {
-            osc_client::blocking::enter_bootloader(NusbPipe::open()?)?;
+            osc_client::blocking::enter_bootloader(cli.bus.open()?)?;
             println!("adapter resets to the WCH bootloader (4348:55e0); use wlink-iap");
             Ok(())
         }
         Cmd::Flash(a) => boot::flash(a, &cli.bus),
         Cmd::Boot { cmd } => boot::boot(cmd, &cli.bus),
-        Cmd::Tb(a) => boot::tb(a),
+        Cmd::Tb(a) => boot::tb(a, &cli.bus),
         Cmd::Discover => discover(&cli),
-        Cmd::Rescue { set_baud, save } => rescue(set_baud.as_deref(), *save),
+        Cmd::Rescue { set_baud, save } => rescue(&cli.bus, set_baud.as_deref(), *save),
         Cmd::Enum { prefix_len, prefix } => {
             enum_probe(&mut connect_bus(&cli)?, *prefix_len, prefix)
         }
