@@ -34,11 +34,23 @@ pub(crate) fn warn<P: Pipe>(c: &mut Client<P>, id: Id, d: &Descriptor) -> Result
     let s = c.store_state(id, d)?;
     for msg in s.messages() {
         if msg != store_state::NOT_SAVED {
-            eprintln!("warning: id {}: {msg}", id.as_byte());
+            eprintln!("warning: id {}: {}", id.as_byte(), with_command(msg));
         }
     }
     Ok(s)
 }
+
+/// An operator line with the command that acts on it, where one does: the
+/// library's lines name no tool.
+fn with_command(msg: &str) -> String {
+    match msg {
+        store_state::REFUSED => format!("{msg}: osc-ident run"),
+        store_state::DEFAULTS => format!("{msg}: {IDENTIFY}"),
+        _ => msg.into(),
+    }
+}
+
+const IDENTIFY: &str = "osc-ident run, then osc-ident save";
 
 /// [`warn`] for the verbs that resolve no descriptor of their own.
 pub(crate) fn check<P: Pipe>(c: &mut Client<P>, id: Id) -> Result<StoreState> {
@@ -179,13 +191,10 @@ pub(crate) fn recover(args: &RecoverArgs, bus: Bus, id: u8) -> Result<()> {
             restore(&mut c, id, &d, path)?;
             save_set(&mut c, id, &d)?;
         }
-        None if args.factory => {
-            println!(
-                "next: osc-ident run, then osc-ident save (or osc-bus recover --from <table.json>)"
-            );
+        None if args.factory || !s.loaded() => {
+            println!("next: {IDENTIFY} (or osc-bus recover --from <table.json>)")
         }
-        None if s.loaded() => println!("nothing to recover"),
-        None => println!("next: {}", store_state::DEFAULTS),
+        None => println!("nothing to recover"),
     }
     Ok(())
 }
