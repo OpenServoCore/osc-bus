@@ -16,3 +16,4 @@ The first release.
 - `clapper`, which flashes the STAT lamp and prints the time of each flash.
 - `--baud auto`, the default, finds the bus rate. `--deadline` sets the response deadline on the adapter and on each servo a command addresses.
 - `info` prints the adapter's protocol version and crash record.
+- `adapters` lists the adapters on USB with their serial numbers. `--adapter` picks one by its serial number; without it, every command uses the first adapter found.

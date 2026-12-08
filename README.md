@@ -42,6 +42,8 @@ osc-bus --id 1 get goal_position
 
 **The bus rate and the servo id.** Every command finds the bus rate by itself unless `--baud` gives it. Commands that address one servo take `--id`, which is 1 by default. Group commands take a list of ids with `--ids`.
 
+**More than one adapter.** Every command uses the first adapter that it finds. On a computer with more than one adapter, for example a robot with two buses, `osc-bus adapters` lists each adapter with its USB serial number, and `--adapter <serial>` picks the adapter that a command uses.
+
 **Changes are volatile until saved.** A new id from `assign`, a new bus rate from `baud`, a value from `set` or `write`, and a new response deadline last until the servo reboots. `osc-bus save` stores the configuration and the profiles on the servo. The torque of the servo must be off for a save. `osc-bus factory` erases the configuration that the servo stored. `osc-bus recover` reports what a servo has stored. It can also restore a saved table.
 
 **Register names come from a descriptor.** osc-bus has the descriptor of the newest table layout of [osc-servo-abi](https://github.com/OpenServoCore/osc-servo-abi) built in. It picks the descriptor by the model and firmware version that the servo reports. More descriptor files go in `~/.config/osc/descriptors/`, or in `$OSC_CONFIG_DIR/descriptors/` when that variable is set. A file with the same model and layout version as the built-in one replaces it.
